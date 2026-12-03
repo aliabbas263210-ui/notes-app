@@ -2,6 +2,18 @@
 
 A responsive Next.js notes application with MongoDB persistence, search, pinning, favorites, dark mode, and browser voice dictation.
 
+## Features
+
+- Auto-saving title and content
+- Search, pin, and favorite notes
+- Trash with restore and permanent delete
+- Markdown download and JSON import/export
+- Clipboard copy
+- Browser voice dictation
+- Light and dark themes
+- Responsive mobile layout
+- Keyboard shortcuts: `Ctrl/Cmd + N` for a new note and `Ctrl/Cmd + F` to search
+
 ## Local development
 
 1. Install dependencies:

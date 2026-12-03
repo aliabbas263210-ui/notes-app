@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 export default function NotesPage() {
   const [notes, setNotes] = useState([]);
@@ -13,33 +13,41 @@ export default function NotesPage() {
   const [theme, setTheme] = useState('light');
   const [saving, setSaving] = useState(false);
   const [recording, setRecording] = useState(false);
-
+  const [creating, setCreating] = useState(false);
+  const [toast, setToast] = useState('');
   const saveTimer = useRef(null);
   const recognitionRef = useRef(null);
+  const importInputRef = useRef(null);
 
-  // ---------- LOAD NOTES ----------
+  const showToast = (message) => {
+    setToast(message);
+  };
+
   useEffect(() => {
-    fetch('/api/notes')
-      .then((r) => {
-        if (!r.ok) throw new Error('Could not load notes');
-        return r.json();
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(''), 2600);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  useEffect(() => {
+    fetch('/api/notes?includeDeleted=true')
+      .then((response) => {
+        if (!response.ok) throw new Error('Could not load notes');
+        return response.json();
       })
       .then((data) => {
         setNotes(data);
-        if (data.length > 0) {
-          setSelectedId(data[0]._id);
-          setTitle(data[0].title || '');
-          setContent(data[0].content || '');
+        const firstActive = data.find((note) => !note.deleted);
+        if (firstActive) {
+          setSelectedId(firstActive._id);
+          setTitle(firstActive.title || '');
+          setContent(firstActive.content || '');
         }
-        setLoading(false);
       })
-      .catch(() => {
-        setLoading(false);
-        alert('Could not load your notes. Please refresh and try again.');
-      });
+      .catch(() => showToast('Could not load your notes'))
+      .finally(() => setLoading(false));
   }, []);
 
-  // ---------- THEME ----------
   useEffect(() => {
     const saved = localStorage.getItem('theme') || 'light';
     const frame = requestAnimationFrame(() => setTheme(saved));
@@ -54,192 +62,263 @@ export default function NotesPage() {
     localStorage.setItem('theme', next);
   };
 
-  // ---------- SAVE (debounced) ----------
   const saveNote = useCallback((id, updates) => {
     setSaving(true);
     clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(async () => {
       try {
-        const res = await fetch(`/api/notes/${id}`, {
+        const response = await fetch(`/api/notes/${id}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(updates),
         });
-        if (!res.ok) throw new Error('Could not save note');
+        if (!response.ok) throw new Error('Could not save note');
+        setNotes((items) =>
+          items.map((item) =>
+            item._id === id ? { ...item, ...updates, updatedAt: new Date().toISOString() } : item
+          )
+        );
       } catch (error) {
         console.error(error);
+        showToast('Could not save changes');
       } finally {
         setSaving(false);
       }
     }, 400);
   }, []);
 
-  const handleTitleChange = (e) => {
-    const v = e.target.value;
-    setTitle(v);
-    if (selectedId) {
-      setNotes((prev) =>
-        prev.map((n) => (n._id === selectedId ? { ...n, title: v } : n))
-      );
-      saveNote(selectedId, { title: v });
-    }
+  const selectNote = (note) => {
+    setSelectedId(note._id);
+    setTitle(note.title || '');
+    setContent(note.content || '');
   };
 
-  const handleContentChange = (e) => {
-    const v = e.target.value;
-    setContent(v);
-    if (selectedId) {
-      setNotes((prev) =>
-        prev.map((n) => (n._id === selectedId ? { ...n, content: v } : n))
-      );
-      saveNote(selectedId, { content: v });
-    }
+  const handleTitleChange = (event) => {
+    const value = event.target.value;
+    setTitle(value);
+    setNotes((items) => items.map((item) => item._id === selectedId ? { ...item, title: value } : item));
+    if (selectedId) saveNote(selectedId, { title: value });
   };
 
-  // ---------- CREATE ----------
+  const handleContentChange = (event) => {
+    const value = event.target.value;
+    setContent(value);
+    setNotes((items) => items.map((item) => item._id === selectedId ? { ...item, content: value } : item));
+    if (selectedId) saveNote(selectedId, { content: value });
+  };
+
   const createNote = async () => {
+    if (creating) return;
+    setCreating(true);
     try {
-      const res = await fetch('/api/notes', {
+      const response = await fetch('/api/notes', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title: '', content: '' }),
       });
-      if (!res.ok) throw new Error('Could not create note');
-      const newNote = await res.json();
-      setNotes((prev) => [newNote, ...prev]);
-      setSelectedId(newNote._id);
+      if (!response.ok) throw new Error('Could not create note');
+      const note = await response.json();
+      setNotes((items) => [note, ...items]);
+      selectNote(note);
+      setFilter('all');
+      showToast('Note created');
+    } catch (error) {
+      console.error(error);
+      showToast('Could not create note');
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const updateFlag = async (field) => {
+    if (!selectedId) return;
+    const note = notes.find((item) => item._id === selectedId);
+    if (!note) return;
+    const value = !note[field];
+    setNotes((items) => items.map((item) => item._id === selectedId ? { ...item, [field]: value } : item));
+    try {
+      const response = await fetch(`/api/notes/${selectedId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ [field]: value }),
+      });
+      if (!response.ok) throw new Error(`Could not update ${field}`);
+    } catch (error) {
+      console.error(error);
+      setNotes((items) => items.map((item) => item._id === selectedId ? { ...item, [field]: !value } : item));
+      showToast(`Could not update ${field}`);
+    }
+  };
+
+  const moveToTrash = async () => {
+    if (!selectedId || !confirm('Move this note to Trash?')) return;
+    try {
+      const response = await fetch(`/api/notes/${selectedId}`, { method: 'DELETE' });
+      if (!response.ok) throw new Error('Could not move note to trash');
+      setNotes((items) => items.map((item) => item._id === selectedId ? { ...item, deleted: true } : item));
+      setSelectedId(null);
       setTitle('');
       setContent('');
+      showToast('Moved to trash');
+    } catch (error) {
+      console.error(error);
+      showToast('Could not move note to trash');
+    }
+  };
+
+  const restoreNote = async () => {
+    if (!selectedId) return;
+    try {
+      const response = await fetch(`/api/notes/${selectedId}`, { method: 'PATCH' });
+      if (!response.ok) throw new Error('Could not restore note');
+      setNotes((items) => items.map((item) => item._id === selectedId ? { ...item, deleted: false } : item));
       setFilter('all');
+      showToast('Note restored');
     } catch (error) {
       console.error(error);
-      alert('Could not create a note. Please try again.');
+      showToast('Could not restore note');
     }
   };
 
-  // ---------- DELETE ----------
-  const deleteNote = async (id) => {
-    if (!confirm('Move this note to Trash?')) return;
+  const deleteForever = async () => {
+    if (!selectedId || !confirm('Permanently delete this note? This cannot be undone.')) return;
     try {
-      const res = await fetch(`/api/notes/${id}`, { method: 'DELETE' });
-      if (!res.ok) throw new Error('Could not delete note');
-      setNotes((prev) => prev.filter((n) => n._id !== id));
-      if (selectedId === id) {
-        setSelectedId(null);
-        setTitle('');
-        setContent('');
-      }
+      const response = await fetch(`/api/notes/${selectedId}?permanent=true`, { method: 'DELETE' });
+      if (!response.ok) throw new Error('Could not delete note');
+      setNotes((items) => items.filter((item) => item._id !== selectedId));
+      setSelectedId(null);
+      setTitle('');
+      setContent('');
+      showToast('Note permanently deleted');
     } catch (error) {
       console.error(error);
-      alert('Could not delete the note. Please try again.');
+      showToast('Could not delete note');
     }
   };
 
-  // ---------- PIN / FAVORITE ----------
-  const togglePin = async () => {
-    if (!selectedId) return;
-    const n = notes.find((x) => x._id === selectedId);
-    const pinned = !n.pinned;
-    setNotes((prev) =>
-      prev.map((x) => (x._id === selectedId ? { ...x, pinned } : x))
-    );
-    try {
-      const res = await fetch(`/api/notes/${selectedId}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pinned }),
-      });
-      if (!res.ok) throw new Error('Could not update pin');
-    } catch (error) {
-      console.error(error);
-      setNotes((prev) =>
-        prev.map((x) => (x._id === selectedId ? { ...x, pinned: !pinned } : x))
-      );
-    }
-  };
-
-  const toggleFavorite = async () => {
-    if (!selectedId) return;
-    const n = notes.find((x) => x._id === selectedId);
-    const favorite = !n.favorite;
-    setNotes((prev) =>
-      prev.map((x) => (x._id === selectedId ? { ...x, favorite } : x))
-    );
-    try {
-      const res = await fetch(`/api/notes/${selectedId}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ favorite }),
-      });
-      if (!res.ok) throw new Error('Could not update favorite');
-    } catch (error) {
-      console.error(error);
-      setNotes((prev) =>
-        prev.map((x) => (x._id === selectedId ? { ...x, favorite: !favorite } : x))
-      );
-    }
-  };
-
-  // ---------- VOICE ----------
   const toggleVoice = () => {
-    const SR =
-      typeof window !== 'undefined' &&
-      (window.SpeechRecognition || window.webkitSpeechRecognition);
-
-    if (!SR) {
-      alert('Speech recognition not supported in this browser. Try Chrome or Edge.');
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      showToast('Voice input requires Chrome or Edge');
       return;
     }
     if (recording) {
       recognitionRef.current?.stop();
       return;
     }
-
-    const r = new SR();
-    r.continuous = true;
-    r.interimResults = true;
-    r.lang = 'en-US';
-
-    r.onstart = () => setRecording(true);
-    r.onend = () => setRecording(false);
-    r.onerror = () => setRecording(false);
-
-    r.onresult = (event) => {
+    const recognition = new SpeechRecognition();
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.lang = 'en-US';
+    recognition.onstart = () => setRecording(true);
+    recognition.onend = () => setRecording(false);
+    recognition.onerror = () => setRecording(false);
+    recognition.onresult = (event) => {
       let finalText = '';
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        if (event.results[i].isFinal) {
-          finalText += event.results[i][0].transcript;
-        }
+      for (let index = event.resultIndex; index < event.results.length; index += 1) {
+        if (event.results[index].isFinal) finalText += event.results[index][0].transcript;
       }
       if (finalText && selectedId) {
-        setContent((prev) => {
-          const updated = prev + (prev ? ' ' : '') + finalText.trim();
-          setNotes((items) =>
-            items.map((item) =>
-              item._id === selectedId ? { ...item, content: updated } : item
-            )
-          );
+        setContent((previous) => {
+          const updated = `${previous}${previous ? ' ' : ''}${finalText.trim()}`;
+          setNotes((items) => items.map((item) => item._id === selectedId ? { ...item, content: updated } : item));
           saveNote(selectedId, { content: updated });
           return updated;
         });
       }
     };
-
-    recognitionRef.current = r;
-    r.start();
+    recognitionRef.current = recognition;
+    recognition.start();
   };
 
-  // ---------- FILTERED LIST ----------
-  const visibleNotes = notes
-    .filter((n) => {
-      if (filter === 'pinned' && !n.pinned) return false;
-      if (filter === 'favorites' && !n.favorite) return false;
+  const copyNote = async () => {
+    if (!selectedId) return;
+    try {
+      await navigator.clipboard.writeText(`# ${title || 'Untitled note'}\n\n${content}`);
+      showToast('Note copied');
+    } catch {
+      showToast('Could not copy note');
+    }
+  };
+
+  const downloadNote = () => {
+    if (!selectedId) return;
+    const safeTitle = (title || 'untitled-note').replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLowerCase();
+    const blob = new Blob([`# ${title || 'Untitled note'}\n\n${content}`], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `${safeTitle || 'note'}.md`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+    showToast('Markdown downloaded');
+  };
+
+  const exportNotes = () => {
+    const activeNotes = notes.filter((note) => !note.deleted);
+    const blob = new Blob([JSON.stringify(activeNotes, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `notes-export-${new Date().toISOString().slice(0, 10)}.json`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+    showToast('Notes exported');
+  };
+
+  const importNotes = async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+      const imported = JSON.parse(await file.text());
+      if (!Array.isArray(imported)) throw new Error('Invalid notes file');
+      let count = 0;
+      for (const item of imported) {
+        if (typeof item.title !== 'string' && typeof item.content !== 'string') continue;
+        const response = await fetch('/api/notes', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title: item.title || '', content: item.content || '' }),
+        });
+        if (response.ok) count += 1;
+      }
+      if (count) {
+        const response = await fetch('/api/notes?includeDeleted=true');
+        if (response.ok) setNotes(await response.json());
+      }
+      showToast(count ? `${count} note${count === 1 ? '' : 's'} imported` : 'No notes found to import');
+    } catch (error) {
+      console.error(error);
+      showToast('Import failed: invalid JSON');
+    } finally {
+      event.target.value = '';
+    }
+  };
+
+  useEffect(() => {
+    const handleShortcut = (event) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'n') {
+        event.preventDefault();
+        createNote();
+      }
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
+        event.preventDefault();
+        document.getElementById('searchInput')?.focus();
+      }
+    };
+    window.addEventListener('keydown', handleShortcut);
+    return () => window.removeEventListener('keydown', handleShortcut);
+  });
+
+  const activeNotes = notes.filter((note) => !note.deleted);
+  const visibleNotes = activeNotes
+    .filter((note) => {
+      if (filter === 'pinned' && !note.pinned) return false;
+      if (filter === 'favorites' && !note.favorite) return false;
+      if (filter === 'trash') return false;
       if (search) {
-        const q = search.toLowerCase();
-        return (
-          n.title.toLowerCase().includes(q) ||
-          n.content.toLowerCase().includes(q)
-        );
+        const query = search.toLowerCase();
+        return `${note.title || ''} ${note.content || ''}`.toLowerCase().includes(query);
       }
       return true;
     })
@@ -248,143 +327,110 @@ export default function NotesPage() {
       return new Date(b.updatedAt) - new Date(a.updatedAt);
     });
 
-  const selected = notes.find((n) => n._id === selectedId);
+  const trashNotes = notes
+    .filter((note) => note.deleted)
+    .filter((note) => `${note.title || ''} ${note.content || ''}`.toLowerCase().includes(search.toLowerCase()))
+    .sort((a, b) => new Date(b.deletedAt || b.updatedAt) - new Date(a.deletedAt || a.updatedAt));
 
-  if (loading) {
-    return <div className="loading-screen">Loading notes…</div>;
-  }
+  const displayedNotes = filter === 'trash' ? trashNotes : visibleNotes;
+  const selected = notes.find((note) => note._id === selectedId);
+  const wordCount = content.trim() ? content.trim().split(/\s+/).length : 0;
+
+  if (loading) return <div className="loading-screen"><span className="loader" />Loading notes…</div>;
 
   return (
     <div className="app-container">
-      {/* HEADER */}
+      {toast && <div className="toast" role="status">{toast}</div>}
       <header className="app-header">
-        <div className="logo-area">
-          <span className="logo-icon">📝</span>
-          <h1>notes</h1>
-        </div>
+        <div className="logo-area"><span className="logo-icon">📝</span><h1>Notes</h1></div>
         <div className="header-right">
-          <div className="note-count">
-            {notes.length} note{notes.length !== 1 ? 's' : ''}
-          </div>
-          <button className="icon-btn" onClick={toggleTheme}>
-            {theme === 'dark' ? '☀️' : '🌙'}
-          </button>
+          <div className="note-count">{activeNotes.length} note{activeNotes.length === 1 ? '' : 's'}{filter === 'trash' ? ` · ${trashNotes.length} trash` : ''}</div>
+          <button className="icon-btn" onClick={toggleTheme} title="Toggle theme" aria-label="Toggle theme">{theme === 'dark' ? '☀️' : '🌙'}</button>
         </div>
       </header>
 
-      {/* MAIN */}
       <div className="main-panel">
-        {/* SIDEBAR */}
         <aside className="sidebar">
           <div className="sidebar-top">
-            <button className="new-note-btn" onClick={createNote}>
-              + New note
-            </button>
-            <input
-              id="searchInput"
-              placeholder="🔍 Search notes…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
+            <button className="new-note-btn" onClick={createNote} disabled={creating}>{creating ? 'Creating…' : '+ New note'}<kbd>Ctrl N</kbd></button>
+            <input id="searchInput" placeholder="Search notes…" value={search} onChange={(event) => setSearch(event.target.value)} />
           </div>
 
           <div className="filter-tabs">
-            {['all', 'pinned', 'favorites'].map((f) => (
-              <button
-                key={f}
-                className={`filter-tab ${filter === f ? 'active' : ''}`}
-                onClick={() => setFilter(f)}
-              >
-                {f === 'all' && '📋 All'}
-                {f === 'pinned' && '📌 Pinned'}
-                {f === 'favorites' && '⭐ Favorites'}
+            {['all', 'pinned', 'favorites', 'trash'].map((item) => (
+              <button key={item} className={`filter-tab ${filter === item ? 'active' : ''}`} onClick={() => {
+                setFilter(item);
+                setSelectedId(null);
+                setTitle('');
+                setContent('');
+              }}>
+                {item === 'all' && 'All'}
+                {item === 'pinned' && 'Pinned'}
+                {item === 'favorites' && 'Favorites'}
+                {item === 'trash' && 'Trash'}
               </button>
             ))}
           </div>
 
           <ul className="notes-list">
-            {visibleNotes.length === 0 && (
-              <li className="empty-list-msg">No notes found</li>
-            )}
-            {visibleNotes.map((n) => (
-              <li
-                key={n._id}
-                className={n._id === selectedId ? 'active' : ''}
-                onClick={() => {
-                  setSelectedId(n._id);
-                  setTitle(n.title || '');
-                  setContent(n.content || '');
-                }}
-              >
-                <div className="note-title-preview">
-                  {n.pinned && '📌 '}
-                  {n.favorite && '⭐ '}
-                  {n.title.trim() || 'Untitled note'}
-                </div>
-                <div className="note-preview-snippet">
-                  {n.content.slice(0, 60) || 'No content'}
-                </div>
-                <div className="note-date-preview">
-                  {new Date(n.updatedAt).toLocaleString()}
-                </div>
+            {displayedNotes.length === 0 && <li className="empty-list-msg">{filter === 'trash' ? 'Trash is empty' : 'No notes found'}</li>}
+            {displayedNotes.map((note) => (
+              <li key={note._id} className={note._id === selectedId ? 'active' : ''} onClick={() => selectNote(note)}>
+                <div className="note-title-preview">{note.pinned && '📌 '}{note.favorite && '⭐ '}{note.title?.trim() || 'Untitled note'}</div>
+                <div className="note-preview-snippet">{note.content?.slice(0, 90) || 'No content'}</div>
+                <div className="note-date-preview">{new Date(filter === 'trash' ? note.deletedAt || note.updatedAt : note.updatedAt).toLocaleString()}</div>
               </li>
             ))}
           </ul>
+
+          <div className="sidebar-footer">
+            <button onClick={exportNotes}>Export</button>
+            <button onClick={() => importInputRef.current?.click()}>Import</button>
+            <input ref={importInputRef} type="file" accept=".json,application/json" onChange={importNotes} hidden />
+          </div>
         </aside>
 
-        {/* EDITOR */}
         <section className="editor-panel">
           {!selected ? (
-            <div className="placeholder-message">
-              <span>🗒️</span>
-              Select a note or create a new one
-            </div>
+            <div className="placeholder-message"><span>🗒️</span><strong>{filter === 'trash' ? 'Select a trashed note' : 'Select or create a note'}</strong></div>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', flex: 1 }}>
+            <div className="editor-wrapper">
               <div className="editor-header">
-                <div className="editor-badge">✏️ Editing</div>
+                <div className="editor-badge">{selected.deleted ? 'Trash' : 'Editing'}</div>
                 <div className="editor-actions">
-                  <button onClick={togglePin}>
-                    {selected.pinned ? '📌 Unpin' : '📌 Pin'}
-                  </button>
-                  <button onClick={toggleFavorite}>
-                    {selected.favorite ? '⭐ Unfav' : '⭐ Fav'}
-                  </button>
-                  <button
-                    className={`voice-btn ${recording ? 'recording' : ''}`}
-                    onClick={toggleVoice}
-                  >
-                    {recording ? '⏹ Stop' : '🎤 Voice'}
-                  </button>
-                  <button
-                    className="delete-btn"
-                    onClick={() => deleteNote(selected._id)}
-                  >
-                    🗑️ Delete
-                  </button>
+                  {selected.deleted ? (
+                    <>
+                      <button onClick={restoreNote}>Restore</button>
+                      <button className="delete-btn" onClick={deleteForever}>Delete forever</button>
+                    </>
+                  ) : (
+                    <>
+                      <button onClick={() => updateFlag('pinned')}>{selected.pinned ? 'Unpin' : 'Pin'}</button>
+                      <button onClick={() => updateFlag('favorite')}>{selected.favorite ? 'Unfavorite' : 'Favorite'}</button>
+                      <button className={`voice-btn ${recording ? 'recording' : ''}`} onClick={toggleVoice}>{recording ? 'Stop' : 'Dictate'}</button>
+                      <button onClick={copyNote}>Copy</button>
+                      <button onClick={downloadNote}>Download</button>
+                      <button className="delete-btn" onClick={moveToTrash}>Delete</button>
+                    </>
+                  )}
                 </div>
               </div>
 
-              <div className="editor-fields">
-                <input
-                  id="noteTitle"
-                  value={title}
-                  onChange={handleTitleChange}
-                  placeholder="Title"
-                />
-                <textarea
-                  id="noteContent"
-                  value={content}
-                  onChange={handleContentChange}
-                  placeholder="Write your note here…"
-                />
-              </div>
+              {selected.deleted ? (
+                <div className="trash-editor">
+                  <h2>{title || 'Untitled note'}</h2>
+                  <p>{content || 'No content'}</p>
+                </div>
+              ) : (
+                <div className="editor-fields">
+                  <input id="noteTitle" value={title} onChange={handleTitleChange} placeholder="Untitled note" />
+                  <textarea id="noteContent" value={content} onChange={handleContentChange} placeholder="Write your note here…" />
+                </div>
+              )}
 
               <div className="editor-status">
-                <span>
-                  {content.trim().split(/\s+/).filter(Boolean).length} words
-                </span>
-                <span>{saving ? '⏳ Saving…' : '💾 Saved'}</span>
+                <span>{wordCount} words · {content.length} characters</span>
+                <span>{saving ? 'Saving…' : 'Saved'}</span>
               </div>
             </div>
           )}

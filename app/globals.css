@@ -435,3 +435,117 @@ body {
   background: var(--border-strong);
   border-radius: 10px;
 }
+
+.toast {
+  position: fixed;
+  z-index: 50;
+  left: 50%;
+  bottom: 1.5rem;
+  transform: translateX(-50%);
+  max-width: calc(100vw - 2rem);
+  padding: 0.75rem 1.1rem;
+  border: 1px solid var(--border-light);
+  border-radius: 999px;
+  background: var(--text-primary);
+  color: var(--bg-card);
+  box-shadow: var(--shadow-md);
+  font-size: 0.85rem;
+  font-weight: 650;
+  animation: toast-in 180ms ease-out;
+}
+
+@keyframes toast-in {
+  from { opacity: 0; transform: translate(-50%, 10px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+
+.loader {
+  width: 1rem;
+  height: 1rem;
+  border: 2px solid var(--border-strong);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 800ms linear infinite;
+}
+
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.loading-screen { gap: 0.65rem; }
+
+.new-note-btn kbd {
+  float: right;
+  margin-left: 0.5rem;
+  padding: 0.12rem 0.38rem;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.12);
+  font-size: 0.64rem;
+  font-family: inherit;
+}
+
+.new-note-btn:disabled {
+  cursor: wait;
+  opacity: 0.75;
+}
+
+.filter-tab {
+  transition: var(--transition);
+}
+
+.sidebar-footer {
+  display: flex;
+  gap: 0.45rem;
+  padding: 0.65rem 1.1rem;
+  border-top: 1px solid var(--border-light);
+}
+
+.sidebar-footer button {
+  flex: 1;
+  border: 1px solid var(--border-light);
+  border-radius: 999px;
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  padding: 0.45rem 0.6rem;
+  cursor: pointer;
+  font-size: 0.72rem;
+  font-weight: 650;
+}
+
+.sidebar-footer button:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.editor-wrapper {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.trash-editor {
+  flex: 1;
+  min-height: 250px;
+  padding: 1rem 0;
+  color: var(--text-secondary);
+  overflow-y: auto;
+  white-space: pre-wrap;
+}
+
+.trash-editor h2 {
+  margin-bottom: 1rem;
+  color: var(--text-primary);
+  font-size: 1.9rem;
+}
+
+.icon-btn:focus-visible,
+.new-note-btn:focus-visible,
+.filter-tab:focus-visible,
+.editor-actions button:focus-visible,
+.sidebar-footer button:focus-visible,
+#searchInput:focus-visible,
+#noteTitle:focus-visible,
+#noteContent:focus-visible {
+  outline: 3px solid var(--accent-soft);
+  outline-offset: 2px;
+}

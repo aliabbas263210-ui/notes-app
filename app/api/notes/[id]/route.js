@@ -41,6 +41,12 @@ export async function DELETE(_request, { params }) {
       return NextResponse.json({ error: 'Invalid note ID' }, { status: 400 });
     }
     await dbConnect();
+    const permanent = new URL(_request.url).searchParams.get('permanent') === 'true';
+    if (permanent) {
+      const deleted = await Note.findByIdAndDelete(id);
+      if (!deleted) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+      return NextResponse.json({ success: true });
+    }
     const note = await Note.findByIdAndUpdate(
       id,
       { deleted: true, deletedAt: new Date() },
@@ -53,5 +59,26 @@ export async function DELETE(_request, { params }) {
   } catch (error) {
     console.error('Failed to delete note:', error);
     return NextResponse.json({ error: 'Failed to delete note' }, { status: 500 });
+  }
+}
+
+// PATCH /api/notes/:id — restore a trashed note
+export async function PATCH(_request, { params }) {
+  try {
+    const { id } = await params;
+    if (!mongoose.isValidObjectId(id)) {
+      return NextResponse.json({ error: 'Invalid note ID' }, { status: 400 });
+    }
+    await dbConnect();
+    const note = await Note.findByIdAndUpdate(
+      id,
+      { deleted: false, deletedAt: null },
+      { new: true }
+    );
+    if (!note) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    return NextResponse.json(note);
+  } catch (error) {
+    console.error('Failed to restore note:', error);
+    return NextResponse.json({ error: 'Failed to restore note' }, { status: 500 });
   }
 }

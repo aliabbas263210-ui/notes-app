@@ -3,10 +3,13 @@ import dbConnect from '@/lib/mongodb';
 import Note from '@/models/Note';
 
 // GET /api/notes — list all active notes
-export async function GET() {
+export async function GET(request) {
   try {
     await dbConnect();
-    const notes = await Note.find({ deleted: false }).sort({
+    const { searchParams } = new URL(request.url);
+    const includeDeleted = searchParams.get('includeDeleted') === 'true';
+    const query = includeDeleted ? {} : { deleted: false };
+    const notes = await Note.find(query).sort({
       pinned: -1,
       updatedAt: -1,
     });
