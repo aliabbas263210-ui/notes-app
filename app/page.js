@@ -5,7 +5,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 export default function NotesPage() {
   const [notes, setNotes] = useState([]);
   const [selectedId, setSelectedId] = useState(null);
-  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
   const [title, setTitle] = useState('');
@@ -15,6 +14,7 @@ export default function NotesPage() {
   const [recording, setRecording] = useState(false);
   const [creating, setCreating] = useState(false);
   const [toast, setToast] = useState('');
+  const [sort, setSort] = useState('updated');
   const saveTimer = useRef(null);
   const recognitionRef = useRef(null);
   const importInputRef = useRef(null);
@@ -45,7 +45,6 @@ export default function NotesPage() {
         }
       })
       .catch(() => showToast('Could not load your notes'))
-      .finally(() => setLoading(false));
   }, []);
 
   useEffect(() => {
@@ -147,6 +146,22 @@ export default function NotesPage() {
       console.error(error);
       setNotes((items) => items.map((item) => item._id === selectedId ? { ...item, [field]: !value } : item));
       showToast(`Could not update ${field}`);
+    }
+  };
+
+  const updateColor = async (color) => {
+    if (!selectedId) return;
+    setNotes((items) => items.map((item) => item._id === selectedId ? { ...item, color } : item));
+    try {
+      const response = await fetch(`/api/notes/${selectedId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ color }),
+      });
+      if (!response.ok) throw new Error('Could not update color');
+    } catch (error) {
+      console.error(error);
+      showToast('Could not update color');
     }
   };
 
@@ -324,6 +339,8 @@ export default function NotesPage() {
     })
     .sort((a, b) => {
       if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+      if (sort === 'title') return (a.title || '').localeCompare(b.title || '');
+      if (sort === 'created') return new Date(b.createdAt) - new Date(a.createdAt);
       return new Date(b.updatedAt) - new Date(a.updatedAt);
     });
 
@@ -335,8 +352,6 @@ export default function NotesPage() {
   const displayedNotes = filter === 'trash' ? trashNotes : visibleNotes;
   const selected = notes.find((note) => note._id === selectedId);
   const wordCount = content.trim() ? content.trim().split(/\s+/).length : 0;
-
-  if (loading) return <div className="loading-screen"><span className="loader" />Loading notes…</div>;
 
   return (
     <div className="app-container">
@@ -353,7 +368,10 @@ export default function NotesPage() {
         <aside className="sidebar">
           <div className="sidebar-top">
             <button className="new-note-btn" onClick={createNote} disabled={creating}>{creating ? 'Creating…' : '+ New note'}<kbd>Ctrl N</kbd></button>
-            <input id="searchInput" placeholder="Search notes…" value={search} onChange={(event) => setSearch(event.target.value)} />
+            <div className="search-wrap">
+              <input id="searchInput" placeholder="Search notes…" value={search} onChange={(event) => setSearch(event.target.value)} />
+              {search && <button type="button" className="clear-search" onClick={() => setSearch('')} aria-label="Clear search">×</button>}
+            </div>
           </div>
 
           <div className="filter-tabs">
@@ -370,6 +388,11 @@ export default function NotesPage() {
                 {item === 'trash' && 'Trash'}
               </button>
             ))}
+            <select className="sort-select" value={sort} onChange={(event) => setSort(event.target.value)} aria-label="Sort notes">
+              <option value="updated">Recently updated</option>
+              <option value="created">Newest created</option>
+              <option value="title">Title A-Z</option>
+            </select>
           </div>
 
           <ul className="notes-list">
@@ -415,6 +438,21 @@ export default function NotesPage() {
                   )}
                 </div>
               </div>
+
+              {!selected.deleted && (
+                <div className="color-picker" aria-label="Note color">
+                  {[null, '#ef4444', '#f59e0b', '#22c55e', '#3b82f6', '#a855f7'].map((color) => (
+                    <button
+                      key={color || 'none'}
+                      type="button"
+                      className={selected.color === color ? 'selected' : ''}
+                      style={{ background: color || 'transparent' }}
+                      onClick={() => updateColor(color)}
+                      aria-label={color ? `Set note color ${color}` : 'Remove note color'}
+                    />
+                  ))}
+                </div>
+              )}
 
               {selected.deleted ? (
                 <div className="trash-editor">

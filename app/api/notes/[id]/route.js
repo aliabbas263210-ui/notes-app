@@ -22,7 +22,7 @@ export async function PUT(request, { params }) {
     if (typeof updates.content !== 'undefined' && typeof updates.content !== 'string') {
       return NextResponse.json({ error: 'Content must be a string' }, { status: 400 });
     }
-    const note = await Note.findByIdAndUpdate(id, updates, { new: true, runValidators: true });
+    const note = await Note.findByIdAndUpdate(id, updates, { new: true, runValidators: true }).lean();
     if (!note) {
       return NextResponse.json({ error: 'Not found' }, { status: 404 });
     }
@@ -51,7 +51,7 @@ export async function DELETE(_request, { params }) {
       id,
       { deleted: true, deletedAt: new Date() },
       { new: true }
-    );
+    ).lean();
     if (!note) {
       return NextResponse.json({ error: 'Not found' }, { status: 404 });
     }
@@ -74,7 +74,7 @@ export async function PATCH(_request, { params }) {
       id,
       { deleted: false, deletedAt: null },
       { new: true }
-    );
+    ).lean();
     if (!note) return NextResponse.json({ error: 'Not found' }, { status: 404 });
     return NextResponse.json(note);
   } catch (error) {

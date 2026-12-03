@@ -9,7 +9,7 @@ export async function GET(request) {
     const { searchParams } = new URL(request.url);
     const includeDeleted = searchParams.get('includeDeleted') === 'true';
     const query = includeDeleted ? {} : { deleted: false };
-    const notes = await Note.find(query).sort({
+    const notes = await Note.find(query).select('title content color tags pinned favorite deleted deletedAt createdAt updatedAt').lean().sort({
       pinned: -1,
       updatedAt: -1,
     });

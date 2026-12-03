@@ -13,6 +13,7 @@ A responsive Next.js notes application with MongoDB persistence, search, pinning
 - Light and dark themes
 - Responsive mobile layout
 - Keyboard shortcuts: `Ctrl/Cmd + N` for a new note and `Ctrl/Cmd + F` to search
+- Note color labels and sorting by update time, creation time, or title
 
 ## Local development
 
